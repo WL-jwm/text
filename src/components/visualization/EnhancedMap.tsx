@@ -10,65 +10,19 @@
  */
 
 import { useEffect, useRef, useState, useCallback } from 'react';
-import { Maximize2, Minimize2, Layers, Eye, EyeOff, MapPin } from 'lucide-react';
+import { Maximize2, Minimize2, Layers, MapPin } from 'lucide-react';
 import { TechCard } from '../UI';
 import { cityCenters, hebeiBoundary } from '../../data/mapData';
 import { waterLevelContour, waterQualityContour, geothermalContour } from '../../data/contourData';
 import { idwInterpolate, gridToCanvas, COLOR_SCHEMES } from '../../utils/idwInterpolation';
 import type { ColorStop } from '../../utils/idwInterpolation';
 import type { LMap, LNamespace, LLayerGroup } from '../../types/leaflet';
-
-// ── 类型 ──
-
-interface LayerConfig {
-  key: string;
-  label: string;
-  visible: boolean;
-  opacity: number;
-}
-
-interface MapPointDetail {
-  city: string;
-  lng: number;
-  lat: number;
-  waterLevel: number;
-  waterQuality: number;
-  geothermal: number;
-}
-
-// ── 默认图层配置 ──
-
-const DEFAULT_LAYERS: LayerConfig[] = [
-  { key: 'base', label: '基础地图', visible: true, opacity: 1 },
-  { key: 'boundary', label: '省界', visible: true, opacity: 0.6 },
-  { key: 'waterLevel', label: '水位等值线', visible: true, opacity: 0.7 },
-  { key: 'waterQuality', label: '水质等值线', visible: false, opacity: 0.7 },
-  { key: 'geothermal', label: '地温等值线', visible: false, opacity: 0.7 },
-  { key: 'markers', label: '城市标注', visible: true, opacity: 1 },
-];
-
-const COLOR_SCHEME_MAP: Record<string, keyof typeof COLOR_SCHEMES> = {
-  waterLevel: 'waterLevel',
-  waterQuality: 'waterQuality',
-  geothermal: 'geothermal',
-};
-
-/** 获取城市详情（水位/水质/地温） */
-function getCityDetail(city: string): { waterLevel: number; waterQuality: number; geothermal: number } {
-  const wl = waterLevelContour.points.find(p => p.city === city);
-  const wq = waterQualityContour.points.find(p => p.city === city);
-  const gt = geothermalContour.points.find(p => p.city === city);
-  return {
-    waterLevel: wl?.value ?? 0,
-    waterQuality: wq?.value ?? 0,
-    geothermal: gt?.value ?? 0,
-  };
-}
-
-/** 将 ColorStop 数组转为 CSS 颜色字符串 */
-function colorToCss(c: ColorStop): string {
-  return `rgb(${c.color[0]}, ${c.color[1]}, ${c.color[2]})`;
-}
+import {
+  DEFAULT_LAYERS, COLOR_SCHEME_MAP, getCityDetail,
+  type LayerConfig, type MapPointDetail,
+} from './enhancedMapParts/enhancedMapConstants';
+import { LayerPanel } from './enhancedMapParts/LayerPanel';
+import { DetailPanel } from './enhancedMapParts/DetailPanel';
 
 export function EnhancedMap() {
   const mapContainerRef = useRef<HTMLDivElement>(null);
@@ -268,55 +222,12 @@ export function EnhancedMap() {
 
           {/* 图层控制面板 */}
           {showLayerPanel && (
-            <div className="absolute top-3 right-3 bg-gw-card/95 backdrop-blur border border-gw-border/30 rounded-lg p-3 shadow-lg z-[1000] min-w-[180px]">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-[10px] font-medium text-gw-text flex items-center gap-1">
-                  <Layers size={10} />
-                  图层控制
-                </span>
-                <button onClick={() => setShowLayerPanel(false)} className="text-gw-muted/50 hover:text-gw-text">
-                  <EyeOff size={10} />
-                </button>
-              </div>
-              <div className="space-y-1.5">
-                {layers.map(l => (
-                  <div key={l.key} className="flex items-center gap-2">
-                    <button
-                      onClick={() => toggleLayer(l.key)}
-                      className={`w-4 h-4 rounded border flex items-center justify-center transition-all ${
-                        l.visible ? 'bg-gw-blue/20 border-gw-blue/40' : 'border-gw-border/30'
-                      }`}
-                    >
-                      {l.visible && <Eye size={8} className="text-gw-highlight" />}
-                    </button>
-                    <span className="text-[10px] text-gw-muted flex-1">{l.label}</span>
-                    {l.visible && l.key !== 'base' && l.key !== 'markers' && (
-                      <input
-                        type="range"
-                        min="0.1"
-                        max="1"
-                        step="0.1"
-                        value={l.opacity}
-                        onChange={e => setLayerOpacity(l.key, parseFloat(e.target.value))}
-                        className="w-12 h-1"
-                      />
-                    )}
-                  </div>
-                ))}
-              </div>
-              {/* 图例 */}
-              <div className="mt-2 pt-2 border-t border-gw-border/20">
-                <div className="text-[9px] text-gw-muted mb-1">水位图例 (m)</div>
-                <div className="flex h-3 rounded overflow-hidden">
-                  {COLOR_SCHEMES.waterLevel.map((c, i) => (
-                    <div key={i} className="flex-1" style={{ background: colorToCss(c) }} title={`${Math.round((i / (COLOR_SCHEMES.waterLevel.length - 1)) * 80)}m`} />
-                  ))}
-                </div>
-                <div className="flex justify-between text-[8px] text-gw-muted/50 mt-0.5">
-                  <span>0m</span><span>40m</span><span>80m</span>
-                </div>
-              </div>
-            </div>
+            <LayerPanel
+              layers={layers}
+              onToggleLayer={toggleLayer}
+              onSetOpacity={setLayerOpacity}
+              onHide={() => setShowLayerPanel(false)}
+            />
           )}
 
           {!showLayerPanel && (
@@ -330,28 +241,7 @@ export function EnhancedMap() {
 
           {/* 点击详情面板 */}
           {selectedPoint && (
-            <div className="absolute bottom-3 left-3 bg-gw-card/95 backdrop-blur border border-gw-border/30 rounded-lg p-3 shadow-lg z-[1000] min-w-[200px]">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-semibold text-gw-text">{selectedPoint.city}</span>
-                <button onClick={() => setSelectedPoint(null)} className="text-gw-muted/50 hover:text-gw-text">
-                  <EyeOff size={10} />
-                </button>
-              </div>
-              <div className="grid grid-cols-3 gap-2 text-[10px]">
-                <div className="text-center">
-                  <div className="text-gw-muted">水位埋深</div>
-                  <div className="text-gw-text font-mono">{selectedPoint.waterLevel}m</div>
-                </div>
-                <div className="text-center">
-                  <div className="text-gw-muted">水质等级</div>
-                  <div className="text-gw-text font-mono">{selectedPoint.waterQuality}</div>
-                </div>
-                <div className="text-center">
-                  <div className="text-gw-muted">地温梯度</div>
-                  <div className="text-gw-text font-mono">{selectedPoint.geothermal}</div>
-                </div>
-              </div>
-            </div>
+            <DetailPanel point={selectedPoint} onClose={() => setSelectedPoint(null)} />
           )}
         </div>
       </TechCard>
