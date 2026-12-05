@@ -15,6 +15,8 @@ import { type DataChannel, realtimeService } from '../../services/realtimeDataSe
 import type { DataSourceType, LogEntry } from '../../services/realtimeDataSource';
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { ConnectionLogPanel } from './dataSourcePanels/ConnectionLogPanel';
+import { ChannelHttpConfig } from './dataSourcePanels/ChannelHttpConfig';
+import { ChannelWsConfig } from './dataSourcePanels/ChannelWsConfig';
 import { CHANNELS, CHANNEL_LABELS, SOURCE_TYPE_LABELS } from './dataSourcePanels/dataSourceConstants';
 
 export function DataSourcePanel(): React.ReactElement {
@@ -91,6 +93,18 @@ export function DataSourcePanel(): React.ReactElement {
         responseMapping: { ...config.httpConfig.responseMapping, [field]: value },
       },
     };
+    realtimeService.updateSourceConfig(channel, updated);
+    setConfigs(realtimeService.getAllSourceConfigs());
+  }, [configs]);
+
+  const handleWsChange = useCallback((
+    channel: DataChannel,
+    field: string,
+    value: string | number,
+  ) => {
+    const config = configs[channel];
+    if (!config.wsConfig) return;
+    const updated = { ...config, wsConfig: { ...config.wsConfig, [field]: value } };
     realtimeService.updateSourceConfig(channel, updated);
     setConfigs(realtimeService.getAllSourceConfigs());
   }, [configs]);
@@ -193,110 +207,12 @@ export function DataSourcePanel(): React.ReactElement {
 
                 {/* HTTP 详细配置 */}
                 {isExpanded && config.type === 'http' && config.httpConfig && (
-                  <div className="mt-3 space-y-2 pl-8 border-l-2 border-slate-700">
-                    <div className="grid grid-cols-2 gap-2">
-                      <label className="text-xs text-slate-400">
-                        API 端点
-                        <input
-                          type="text"
-                          value={config.httpConfig.endpoint}
-                          onChange={e => handleHttpConfigUpdate(channel, 'endpoint', e.target.value)}
-                          className="block w-full mt-1 text-xs bg-slate-900 text-slate-200 rounded px-2 py-1 border border-slate-700"
-                        />
-                      </label>
-                      <label className="text-xs text-slate-400">
-                        请求方法
-                        <select
-                          value={config.httpConfig.method ?? 'GET'}
-                          onChange={e => handleHttpConfigUpdate(channel, 'method', e.target.value)}
-                          className="block w-full mt-1 text-xs bg-slate-900 text-slate-200 rounded px-2 py-1 border border-slate-700"
-                        >
-                          <option value="GET">GET</option>
-                          <option value="POST">POST</option>
-                        </select>
-                      </label>
-                    </div>
-                    <div className="grid grid-cols-3 gap-2">
-                      <label className="text-xs text-slate-400">
-                        超时(ms)
-                        <input
-                          type="number"
-                          value={config.httpConfig.timeoutMs ?? 10000}
-                          onChange={e => handleHttpConfigUpdate(channel, 'timeoutMs', parseInt(e.target.value) || 10000)}
-                          className="block w-full mt-1 text-xs bg-slate-900 text-slate-200 rounded px-2 py-1 border border-slate-700"
-                        />
-                      </label>
-                      <label className="text-xs text-slate-400">
-                        重试次数
-                        <input
-                          type="number"
-                          value={config.httpConfig.maxRetries ?? 3}
-                          onChange={e => handleHttpConfigUpdate(channel, 'maxRetries', parseInt(e.target.value) || 3)}
-                          className="block w-full mt-1 text-xs bg-slate-900 text-slate-200 rounded px-2 py-1 border border-slate-700"
-                        />
-                      </label>
-                      <label className="text-xs text-slate-400">
-                        重试间隔(ms)
-                        <input
-                          type="number"
-                          value={config.httpConfig.retryDelayMs ?? 2000}
-                          onChange={e => handleHttpConfigUpdate(channel, 'retryDelayMs', parseInt(e.target.value) || 2000)}
-                          className="block w-full mt-1 text-xs bg-slate-900 text-slate-200 rounded px-2 py-1 border border-slate-700"
-                        />
-                      </label>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <label className="text-xs text-slate-400">
-                        Auth Token
-                        <input
-                          type="password"
-                          value={config.httpConfig.authToken ?? ''}
-                          onChange={e => handleHttpConfigUpdate(channel, 'authToken', e.target.value)}
-                          placeholder="Bearer token (可选)"
-                          className="block w-full mt-1 text-xs bg-slate-900 text-slate-200 rounded px-2 py-1 border border-slate-700"
-                        />
-                      </label>
-                      <label className="text-xs text-slate-400">
-                        数据路径
-                        <input
-                          type="text"
-                          value={config.httpConfig.responseMapping.dataPath ?? ''}
-                          onChange={e => handleResponseMappingUpdate(channel, 'dataPath', e.target.value)}
-                          placeholder="如 data.stations"
-                          className="block w-full mt-1 text-xs bg-slate-900 text-slate-200 rounded px-2 py-1 border border-slate-700"
-                        />
-                      </label>
-                    </div>
-                    <div className="grid grid-cols-3 gap-2">
-                      <label className="text-xs text-slate-400">
-                        站点ID字段
-                        <input
-                          type="text"
-                          value={config.httpConfig.responseMapping.stationIdPath}
-                          onChange={e => handleResponseMappingUpdate(channel, 'stationIdPath', e.target.value)}
-                          className="block w-full mt-1 text-xs bg-slate-900 text-slate-200 rounded px-2 py-1 border border-slate-700"
-                        />
-                      </label>
-                      <label className="text-xs text-slate-400">
-                        数值字段
-                        <input
-                          type="text"
-                          value={config.httpConfig.responseMapping.valuePath}
-                          onChange={e => handleResponseMappingUpdate(channel, 'valuePath', e.target.value)}
-                          className="block w-full mt-1 text-xs bg-slate-900 text-slate-200 rounded px-2 py-1 border border-slate-700"
-                        />
-                      </label>
-                      <label className="text-xs text-slate-400">
-                        时间戳字段
-                        <input
-                          type="text"
-                          value={config.httpConfig.responseMapping.timestampPath ?? ''}
-                          onChange={e => handleResponseMappingUpdate(channel, 'timestampPath', e.target.value)}
-                          className="block w-full mt-1 text-xs bg-slate-900 text-slate-200 rounded px-2 py-1 border border-slate-700"
-                        />
-                      </label>
-                    </div>
-                  </div>
+                  <ChannelHttpConfig
+                    channel={channel}
+                    httpConfig={config.httpConfig}
+                    onFieldChange={handleHttpConfigUpdate}
+                    onMappingChange={handleResponseMappingUpdate}
+                  />
                 )}
 
                 {/* Mock 提示 */}
@@ -308,36 +224,7 @@ export function DataSourcePanel(): React.ReactElement {
 
                 {/* WS 配置 */}
                 {isExpanded && config.type === 'ws' && config.wsConfig && (
-                  <div className="mt-3 space-y-2 pl-8 border-l-2 border-slate-700">
-                    <div className="grid grid-cols-2 gap-2">
-                      <label className="text-xs text-slate-400">
-                        WebSocket URL
-                        <input type="text" value={config.wsConfig.url}
-                          onChange={e => { const updated = { ...config, wsConfig: { ...config.wsConfig!, url: e.target.value } }; realtimeService.updateSourceConfig(channel, updated); setConfigs(realtimeService.getAllSourceConfigs()); }}
-                          className="block w-full mt-1 text-xs bg-slate-900 text-slate-200 rounded px-2 py-1 border border-slate-700" />
-                      </label>
-                      <label className="text-xs text-slate-400">
-                        心跳间隔(ms)
-                        <input type="number" value={config.wsConfig.heartbeatMs ?? 30000}
-                          onChange={e => { const updated = { ...config, wsConfig: { ...config.wsConfig!, heartbeatMs: parseInt(e.target.value) || 30000 } }; realtimeService.updateSourceConfig(channel, updated); setConfigs(realtimeService.getAllSourceConfigs()); }}
-                          className="block w-full mt-1 text-xs bg-slate-900 text-slate-200 rounded px-2 py-1 border border-slate-700" />
-                      </label>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <label className="text-xs text-slate-400">
-                        重连间隔(ms)
-                        <input type="number" value={config.wsConfig.reconnectDelayMs ?? 3000}
-                          onChange={e => { const updated = { ...config, wsConfig: { ...config.wsConfig!, reconnectDelayMs: parseInt(e.target.value) || 3000 } }; realtimeService.updateSourceConfig(channel, updated); setConfigs(realtimeService.getAllSourceConfigs()); }}
-                          className="block w-full mt-1 text-xs bg-slate-900 text-slate-200 rounded px-2 py-1 border border-slate-700" />
-                      </label>
-                      <label className="text-xs text-slate-400">
-                        最大重连次数
-                        <input type="number" value={config.wsConfig.maxReconnects ?? 5}
-                          onChange={e => { const updated = { ...config, wsConfig: { ...config.wsConfig!, maxReconnects: parseInt(e.target.value) || 5 } }; realtimeService.updateSourceConfig(channel, updated); setConfigs(realtimeService.getAllSourceConfigs()); }}
-                          className="block w-full mt-1 text-xs bg-slate-900 text-slate-200 rounded px-2 py-1 border border-slate-700" />
-                      </label>
-                    </div>
-                  </div>
+                  <ChannelWsConfig channel={channel} wsConfig={config.wsConfig} onWsChange={handleWsChange} />
                 )}
               </div>
             );
