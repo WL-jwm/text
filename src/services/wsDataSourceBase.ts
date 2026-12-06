@@ -9,6 +9,10 @@ import type { DataChannel, RealtimeReading, ChannelConfig } from './realtimeData
 import { parseWsReadings } from './wsMessageParser';
 import { openWsChannel } from './wsLifecycle';
 import type { WsChannelContext } from './wsChannelTypes';
+import {
+  buildWsMetrics, startWsHeartbeat, stopWsHeartbeat, teardownWsChannel,
+  type WsMetrics,
+} from './wsChannelOps';
 
 export abstract class WebSocketDataSourceBase {
   readonly type: DataSourceType = 'ws';
@@ -30,66 +34,8 @@ export abstract class WebSocketDataSourceBase {
 
   }
 
-  getMetrics(channel: DataChannel): {
-
-    state: WsConnectionState;
-
-    reconnectCount: number;
-
-    messagesReceived: number;
-
-    bytesReceived: number;
-
-    errors: number;
-
-    lastMessageTime: number;
-
-    url: string | null;
-
-  } {
-
-    const ctx = this.contexts.get(channel);
-
-    if (!ctx) {
-
-      return {
-
-        state: 'idle',
-
-        reconnectCount: 0,
-
-        messagesReceived: 0,
-
-        bytesReceived: 0,
-
-        errors: 0,
-
-        lastMessageTime: 0,
-
-        url: null,
-
-      };
-
-    }
-
-    return {
-
-      state: ctx.state,
-
-      reconnectCount: ctx.reconnectCount,
-
-      messagesReceived: ctx.messagesReceived,
-
-      bytesReceived: ctx.bytesReceived,
-
-      errors: ctx.errors,
-
-      lastMessageTime: ctx.lastMessageTime,
-
-      url: ctx.wsConfig.url,
-
-    };
-
+  getMetrics(channel: DataChannel): WsMetrics {
+    return buildWsMetrics(this.contexts.get(channel));
   }
 
   connect(
@@ -196,67 +142,11 @@ export abstract class WebSocketDataSourceBase {
   }
 
   private startHeartbeat(ctx: WsChannelContext): void {
-
-    const heartbeatMs = ctx.wsConfig.heartbeatMs ?? 30000;
-
-    this.stopHeartbeat(ctx);
-
-
-
-    ctx.heartbeatTimer = setInterval(() => {
-
-      if (ctx.ws?.readyState === WebSocket.OPEN) {
-
-        // 发送 ping 帧（以文本形式，服务端需支持）
-
-        try {
-
-          ctx.ws.send(JSON.stringify({ type: 'ping', timestamp: Date.now() }));
-
-        } catch {
-
-          // 发送失败，连接可能已断开
-
-          connectionLogger.warn(ctx.channel, this.type, '心跳发送失败');
-
-        }
-
-      }
-
-
-
-      // 检查消息超时
-
-      if (ctx.lastMessageTime > 0) {
-
-        const silentMs = Date.now() - ctx.lastMessageTime;
-
-        const maxSilent = heartbeatMs * 3; // 3 倍心跳间隔无消息视为超时
-
-        if (silentMs > maxSilent) {
-
-          connectionLogger.warn(ctx.channel, this.type, `消息超时 ${silentMs}ms，主动断开重连`);
-
-          ctx.ws?.close(4000, 'Heartbeat timeout');
-
-        }
-
-      }
-
-    }, heartbeatMs);
-
+    startWsHeartbeat(ctx, this.type);
   }
 
   private stopHeartbeat(ctx: WsChannelContext): void {
-
-    if (ctx.heartbeatTimer) {
-
-      clearInterval(ctx.heartbeatTimer);
-
-      ctx.heartbeatTimer = null;
-
-    }
-
+    stopWsHeartbeat(ctx);
   }
 
   private scheduleReconnect(ctx: WsChannelContext): void {
@@ -280,61 +170,10 @@ export abstract class WebSocketDataSourceBase {
   }
 
   private disconnectChannel(channel: DataChannel): void {
-
     const ctx = this.contexts.get(channel);
-
     if (!ctx) return;
-
-
-
-    this.stopHeartbeat(ctx);
-
-
-
-    if (ctx.reconnectTimer) {
-
-      clearTimeout(ctx.reconnectTimer);
-
-      ctx.reconnectTimer = null;
-
-    }
-
-
-
-    if (ctx.ws) {
-
-      this.updateState(ctx, 'closing');
-
-      try {
-
-        ctx.ws.onclose = null; // 阻止 onclose 触发重连
-
-        ctx.ws.onerror = null;
-
-        ctx.ws.onmessage = null;
-
-        ctx.ws.onopen = null;
-
-        ctx.ws.close(1000, 'Normal closure');
-
-      } catch {
-
-        // 忽略关闭错误
-
-      }
-
-      ctx.ws = null;
-
-    }
-
-
-
-    this.updateState(ctx, 'closed');
-
-    connectionLogger.info(channel, this.type, '已主动断开');
-
+    teardownWsChannel(ctx, this.type, (c, s) => this.updateState(c, s));
     this.contexts.delete(channel);
-
   }
 
   private updateState(ctx: WsChannelContext, state: WsConnectionState): void {

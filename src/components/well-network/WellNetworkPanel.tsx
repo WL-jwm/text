@@ -10,7 +10,7 @@
  *   6. 选中井实时详情与趋势
  */
 
-import { useState, useMemo, useCallback, useEffect } from 'react';
+import { useState, useMemo, useCallback } from 'react';
 import { Network } from 'lucide-react';
 import { TechCard } from '../UI';
 import { useWellNetwork, useWellFilter, useSpatialAnalysis, useWellSelection } from '../../hooks/useWellNetwork';
@@ -18,16 +18,9 @@ import { useWellRealtime, useWellRealtimeStats, useWellRealtimeTrend } from '../
 import { useWellAlerts, useWellTrend } from '../../hooks/useWellAlerts';
 import { useWaterBalance, useCityBalance, useBalanceComparison } from '../../hooks/useWaterBalance';
 import { useWaterQuality, useWellWaterQuality } from '../../hooks/useWaterQuality';
-import { getDefaultExportOptions, exportData } from '../../services/dataExporter';
-import type { ExportFormat, ExportSheet } from '../../services/dataExporter';
 import { buildSpatialOptimization } from '../../services/spatialOptimizer';
-import { downloadWellReportPdf } from '../../services/wellReportPdf';
-import { downloadWellReportExcel } from '../../services/wellReportExcel';
 import { useIntegratedAnalysis } from '../../hooks/useWaterQualityBalance';
-import { AlertNotifier } from '../../services/alertNotifier';
-import type { NotificationConfig } from '../../services/alertNotifier';
-import { downloadWellReport } from '../../services/wellReportDocx';
-import { buildWellReportData } from '../../services/wellReport';
+import { useWellAlertNotify, useWellReport, useWellExport } from '../../hooks/useWellPanelActions';
 import type { WellRealtimeStatus } from '../../services/wellRealtime';
 import type { AlertSeverity } from '../../services/wellAlerts';
 import { BalancePanel } from './BalancePanel';
@@ -67,24 +60,8 @@ export function WellNetworkPanel() {
   const [rtFilter, setRtFilter] = useState<WellRealtimeStatus | 'all'>('all');
   const [showAlerts, setShowAlerts] = useState(true);
   const [alertSeverityFilter, setAlertSeverityFilter] = useState<AlertSeverity | 'all'>('all');
-  const [alertNotifier] = useState(() => new AlertNotifier());
-  const [showNotifyConfig, setShowNotifyConfig] = useState(false);
-  const [notifyConfig] = useState<NotificationConfig>({ browserNotify: true, soundAlert: true, criticalOnly: false, throttleMs: 60000 });
 
 
-  // 告警通知检查（浏览器通知/声音提醒）
-  useEffect(() => {
-    const wellNames: Record<string, string> = {};
-    for (const w of wells) {
-      wellNames[w.id] = w.name;
-    }
-    alertNotifier.checkAndNotify(allAlerts, wellNames);
-  }, [allAlerts, wells, alertNotifier]);
-
-  const [reportStatus, setReportStatus] = useState<'idle' | 'generating' | 'done' | 'error'>('idle');
-  const [reportMsg, setReportMsg] = useState('');
-  const [reportFormat, setReportFormat] = useState<'docx' | 'pdf' | 'xlsx'>('docx');
-  const [showReportFormatMenu, setShowReportFormatMenu] = useState(false);
   const [bufferRadius, setBufferRadius] = useState(50);
   const [bufferCenter, setBufferCenter] = useState('WL-CZ-01');
   const [distances, setDistances] = useState<ReturnType<typeof getDistances>>([]);
@@ -115,38 +92,17 @@ export function WellNetworkPanel() {
   // 数据共享与对接
   const [showSharing, setShowSharing] = useState(false);
 
+  // 面板操作状态（下沉至 hooks/useWellPanelActions）
+  const { showNotifyConfig, setShowNotifyConfig, notifyConfig } = useWellAlertNotify(allAlerts, wells);
+  const {
+    reportStatus, reportMsg, reportFormat, setReportFormat,
+    showReportFormatMenu, setShowReportFormatMenu, handleGenerateReport,
+  } = useWellReport(wellsWithData, allAlerts);
+  const { showExportMenu, setShowExportMenu, exportStatus, handleExport } = useWellExport({
+    wells, allAlerts, balanceResult, cityBalances, qualityAssessments, qualitySummary, qualityCityStats, integratedAnalysis,
+  });
 
-  // 数据导出
-  const [showExportMenu, setShowExportMenu] = useState(false);
-  const [exportStatus, setExportStatus] = useState<'idle' | 'exporting' | 'done'>('idle');
 
-  const handleExport = useCallback(async (format: ExportFormat) => {
-    setExportStatus('exporting');
-    setShowExportMenu(false);
-    try {
-      const allSheets = ['wells', 'readings', 'alerts', 'balance', 'quality', 'integrated'] as ExportSheet[];
-      const options = getDefaultExportOptions(
-        {
-          wells,
-          alerts: allAlerts,
-          balanceResult,
-          cityBalances,
-          qualityAssessments,
-          qualitySummary,
-          qualityCityStats,
-          integratedAnalysis,
-        },
-        format,
-      );
-      options.sheets = allSheets;
-      await exportData(options);
-      setExportStatus('done');
-    } catch (err) {
-      console.error('导出失败:', err);
-      setExportStatus('idle');
-    }
-    setTimeout(() => setExportStatus('idle'), 3000);
-  }, [wells, allAlerts, balanceResult, cityBalances, qualityAssessments, qualitySummary, qualityCityStats, integratedAnalysis]);
 
   const cities = useMemo(() => Array.from(new Set(wells.map(w => w.city))).sort(), [wells]);
 
@@ -187,25 +143,6 @@ export function WellNetworkPanel() {
     analyzeBuffer(bufferCenter, bufferRadius);
   }, [bufferCenter, bufferRadius, analyzeBuffer]);
 
-  // 生成并下载报告
-  const handleGenerateReport = useCallback(async (format: 'docx' | 'pdf' | 'xlsx' = reportFormat) => {
-    setReportStatus('generating');
-    const formatLabel = format === 'docx' ? 'Word' : format === 'pdf' ? 'PDF' : 'Excel';
-    setReportMsg(`正在生成 ${formatLabel} 报告...`);
-    const data = buildWellReportData(wellsWithData, allAlerts, {
-      unit: '河北瑞三元环境科技有限公司',
-    });
-    let result: { ok: boolean; message: string };
-    if (format === 'pdf') {
-      result = await downloadWellReportPdf(data);
-    } else if (format === 'xlsx') {
-      result = await downloadWellReportExcel(data);
-    } else {
-      result = await downloadWellReport(data);
-    }
-    setReportStatus(result.ok ? 'done' : 'error');
-    setReportMsg(result.message);
-  }, [wellsWithData, allAlerts, reportFormat]);
 
   const bufferWells = buffer?.wellsWithin ?? [];
 
