@@ -280,3 +280,6 @@ export function useGlobalSearch({ onSelect, onSearch }: GlobalSearchEnhancedProp
     handleFocus, handleClear, handleHistoryClick, handleClearHistory,
   };
 }
+
+/** useGlobalSearch 返回的控制对象类型（供子面板组件接收同一实例） */
+export type SearchController = ReturnType<typeof useGlobalSearch>;
